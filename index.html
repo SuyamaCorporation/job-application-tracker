@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>求職活動 トラッカー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  body { background: #0f172a; }
+  .kanban-col { min-height: 300px; }
+  .card { cursor: grab; transition: transform 0.15s, box-shadow 0.15s; }
+  .card:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0,0,0,0.3); }
+  .card.dragging { opacity: 0.5; cursor: grabbing; }
+  .col-drop-target { border: 2px dashed rgba(99,102,241,0.5); }
+  .modal-overlay { background: rgba(0,0,0,0.7); }
+  .status-応募済 { background: #1e3a5f; border-color: #3b82f6; }
+  .status-書類選考中 { background: #1c3354; border-color: #6366f1; }
+  .status-面接日程調整 { background: #2d2256; border-color: #8b5cf6; }
+  .status-面接中 { background: #2d1f5e; border-color: #a855f7; }
+  .status-内定 { background: #14412f; border-color: #22c55e; }
+  .status-不採用 { background: #3b1414; border-color: #ef4444; }
+  .col-header-応募済 { background: #3b82f6; }
+  .col-header-書類選考中 { background: #6366f1; }
+  .col-header-面接日程調整 { background: #8b5cf6; }
+  .col-header-面接中 { background: #a855f7; }
+  .col-header-内定 { background: #22c55e; }
+  .col-header-不採用 { background: #ef4444; }
+</style>
+</head>
+<body class="min-h-screen text-white">
+
+<!-- Add Card Modal -->
+<div id="modal-overlay" class="modal-overlay fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+  <div class="bg-slate-800 rounded-2xl p-6 w-full max-w-md shadow-2xl" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h2 id="modal-title" class="text-xl font-bold text-white mb-4" id="modal-heading">応募先を追加</h2>
+    <div class="space-y-3">
+      <div>
+        <label class="text-sm text-slate-400 block mb-1" for="field-company">企業名 *</label>
+        <input type="text" id="field-company" class="w-full bg-slate-700 text-white px-4 py-2 rounded-xl border border-slate-600 focus:border-indigo-500 outline-none" placeholder="株式会社〇〇" required>
+      </div>
+      <div>
+        <label class="text-sm text-slate-400 block mb-1" for="field-position">職種・ポジション *</label>
+        <input type="text" id="field-position" class="w-full bg-slate-700 text-white px-4 py-2 rounded-xl border border-slate-600 focus:border-indigo-500 outline-none" placeholder="Webエンジニア">
+      </div>
+      <div>
+        <label class="text-sm text-slate-400 block mb-1" for="field-date">応募日</label>
+        <input type="date" id="field-date" class="w-full bg-slate-700 text-white px-4 py-2 rounded-xl border border-slate-600 focus:border-indigo-500 outline-none">
+      </div>
+      <div>
+        <label class="text-sm text-slate-400 block mb-1" for="field-status">ステータス</label>
+        <select id="field-status" class="w-full bg-slate-700 text-white px-4 py-2 rounded-xl border border-slate-600 focus:border-indigo-500 outline-none">
+          <option>応募済</option>
+          <option>書類選考中</option>
+          <option>面接日程調整</option>
+          <option>面接中</option>
+          <option>内定</option>
+          <option>不採用</option>
+        </select>
+      </div>
+      <div>
+        <label class="text-sm text-slate-400 block mb-1" for="field-notes">メモ</label>
+        <textarea id="field-notes" rows="2" class="w-full bg-slate-700 text-white px-4 py-2 rounded-xl border border-slate-600 focus:border-indigo-500 outline-none resize-none" placeholder="面接担当者、給与、URL..."></textarea>
+      </div>
+    </div>
+    <div class="flex gap-3 mt-5">
+      <button onclick="saveCard()" class="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2.5 rounded-xl transition-colors">保存</button>
+      <button onclick="closeModal()" class="flex-1 bg-slate-700 hover:bg-slate-600 text-slate-300 font-semibold py-2.5 rounded-xl transition-colors">キャンセル</button>
+    </div>
+  </div>
+</div>
+
+<div class="px-4 py-5 max-w-screen-xl mx-auto">
+  <!-- Header -->
+  <div class="flex items-center justify-between mb-6">
+    <div>
+      <h1 class="text-2xl font-bold text-white">💼 求職活動 トラッカー</h1>
+      <p class="text-slate-400 text-sm">応募・選考・内定状況 Kanban 管理</p>
+    </div>
+    <div class="flex gap-2">
+      <button onclick="exportData()" class="bg-slate-700 hover:bg-slate-600 text-slate-300 px-4 py-2 rounded-xl text-sm transition-colors" aria-label="テキストとしてエクスポート">📤 エクスポート</button>
+      <button onclick="openModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-xl text-sm font-semibold transition-colors" aria-label="新しい応募先を追加">+ 追加</button>
+    </div>
+  </div>
+
+  <!-- Stats -->
+  <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
+    <div class="bg-slate-800 rounded-xl p-4 text-center">
+      <div class="text-3xl font-bold text-white" id="stat-total">0</div>
+      <div class="text-xs text-slate-400 mt-1">総応募数</div>
+    </div>
+    <div class="bg-slate-800 rounded-xl p-4 text-center">
+      <div class="text-3xl font-bold text-indigo-400" id="stat-active">0</div>
+      <div class="text-xs text-slate-400 mt-1">選考中</div>
+    </div>
+    <div class="bg-slate-800 rounded-xl p-4 text-center">
+      <div class="text-3xl font-bold text-green-400" id="stat-offers">0</div>
+      <div class="text-xs text-slate-400 mt-1">内定</div>
+    </div>
+    <div class="bg-slate-800 rounded-xl p-4 text-center">
+      <div class="text-3xl font-bold text-red-400" id="stat-rejected">0</div>
+      <div class="text-xs text-slate-400 mt-1">不採用</div>
+    </div>
+  </div>
+
+  <!-- Kanban Board -->
+  <div class="overflow-x-auto pb-4">
+    <div class="flex gap-4 min-w-max" id="kanban-board" role="main" aria-label="カンバンボード">
+    </div>
+  </div>
+</div>
+
+<!-- Export modal -->
+<div id="export-modal" class="modal-overlay fixed inset-0 z-50 hidden flex items-center justify-center p-4">
+  <div class="bg-slate-800 rounded-2xl p-6 w-full max-w-lg shadow-2xl">
+    <h2 class="text-lg font-bold text-white mb-3">エクスポート</h2>
+    <textarea id="export-content" rows="16" readonly class="w-full bg-slate-900 text-slate-300 text-xs px-4 py-3 rounded-xl font-mono border border-slate-600 resize-none" aria-label="エクスポートデータ"></textarea>
+    <div class="flex gap-3 mt-4">
+      <button onclick="copyExport()" class="flex-1 bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2 rounded-xl transition-colors">コピー</button>
+      <button onclick="document.getElementById('export-modal').classList.add('hidden')" class="flex-1 bg-slate-700 hover:bg-slate-600 text-slate-300 py-2 rounded-xl transition-colors">閉じる</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const COLUMNS = ['応募済','書類選考中','面接日程調整','面接中','内定','不採用'];
+const COLUMN_ICONS = {'応募済':'📨','書類選考中':'📄','面接日程調整':'📅','面接中':'🎤','内定':'🎉','不採用':'❌'};
+
+let applications = JSON.parse(localStorage.getItem('job-tracker-apps') || '[]');
+let editingId = null;
+let dragCardId = null;
+
+function save() {
+  localStorage.setItem('job-tracker-apps', JSON.stringify(applications));
+}
+
+function genId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2);
+}
+
+function renderBoard() {
+  const board = document.getElementById('kanban-board');
+  board.innerHTML = '';
+
+  COLUMNS.forEach(col => {
+    const cards = applications.filter(a => a.status === col);
+    const colEl = document.createElement('div');
+    colEl.className = 'kanban-col w-64 flex-shrink-0';
+    colEl.setAttribute('data-col', col);
+
+    colEl.innerHTML = `
+      <div class="col-header-${col} rounded-t-xl px-4 py-3 flex items-center justify-between">
+        <div class="flex items-center gap-2 font-semibold text-white text-sm">
+          <span>${COLUMN_ICONS[col]}</span>
+          <span>${col}</span>
+        </div>
+        <span class="bg-white/20 text-white text-xs font-bold px-2 py-0.5 rounded-full">${cards.length}</span>
+      </div>
+      <div class="bg-slate-800/80 rounded-b-xl p-3 space-y-2 kanban-drop-zone min-h-48" data-col="${col}"
+           ondragover="dragOver(event)" ondrop="drop(event,this)" ondragleave="dragLeave(event)">
+        ${cards.map(c => renderCard(c)).join('')}
+        <button onclick="openModalForCol('${col}')" class="w-full text-slate-500 hover:text-slate-300 text-xs py-2 border border-dashed border-slate-700 hover:border-slate-500 rounded-lg transition-colors">
+          + カードを追加
+        </button>
+      </div>
+    `;
+    board.appendChild(colEl);
+  });
+
+  updateStats();
+}
+
+function renderCard(c) {
+  return `
+    <div class="card status-${c.status} border rounded-xl p-3 text-sm"
+         draggable="true"
+         ondragstart="dragStart(event,'${c.id}')"
+         ondragend="dragEnd(event)"
+         role="article"
+         aria-label="${c.company} ${c.position}">
+      <div class="flex items-start justify-between mb-1">
+        <div class="font-bold text-white text-sm leading-tight flex-1">${escHtml(c.company)}</div>
+        <div class="flex gap-1 ml-2 flex-shrink-0">
+          <button onclick="editCard('${c.id}')" class="text-slate-400 hover:text-white transition-colors text-xs" aria-label="編集">✏️</button>
+          <button onclick="deleteCard('${c.id}')" class="text-slate-400 hover:text-red-400 transition-colors text-xs" aria-label="削除">🗑</button>
+        </div>
+      </div>
+      <div class="text-slate-300 text-xs mb-2">${escHtml(c.position || '')}</div>
+      ${c.date ? `<div class="text-slate-500 text-xs mb-1">📅 ${c.date}</div>` : ''}
+      ${c.notes ? `<div class="text-slate-400 text-xs italic line-clamp-2">${escHtml(c.notes)}</div>` : ''}
+      <div class="flex flex-wrap gap-1 mt-2">
+        ${COLUMNS.filter(s => s !== c.status).slice(0,2).map(s =>
+          `<button onclick="moveCard('${c.id}','${s}')" class="text-xs bg-slate-700 hover:bg-slate-600 text-slate-300 px-2 py-0.5 rounded-full transition-colors" aria-label="${s}に移動">→${s.replace('中','').replace('済','')}</button>`
+        ).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function escHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function updateStats() {
+  document.getElementById('stat-total').textContent = applications.length;
+  document.getElementById('stat-active').textContent = applications.filter(a => ['書類選考中','面接日程調整','面接中'].includes(a.status)).length;
+  document.getElementById('stat-offers').textContent = applications.filter(a => a.status === '内定').length;
+  document.getElementById('stat-rejected').textContent = applications.filter(a => a.status === '不採用').length;
+}
+
+// Modal
+function openModal(id = null) {
+  editingId = id;
+  if (id) {
+    const c = applications.find(a => a.id === id);
+    document.getElementById('field-company').value = c.company;
+    document.getElementById('field-position').value = c.position;
+    document.getElementById('field-date').value = c.date;
+    document.getElementById('field-status').value = c.status;
+    document.getElementById('field-notes').value = c.notes;
+    document.getElementById('modal-heading').textContent = '応募先を編集';
+  } else {
+    document.getElementById('field-company').value = '';
+    document.getElementById('field-position').value = '';
+    document.getElementById('field-date').value = new Date().toISOString().slice(0,10);
+    document.getElementById('field-status').value = '応募済';
+    document.getElementById('field-notes').value = '';
+    document.getElementById('modal-heading').textContent = '応募先を追加';
+  }
+  document.getElementById('modal-overlay').classList.remove('hidden');
+  document.getElementById('field-company').focus();
+}
+
+function openModalForCol(col) {
+  openModal();
+  document.getElementById('field-status').value = col;
+}
+
+function closeModal() {
+  document.getElementById('modal-overlay').classList.add('hidden');
+}
+
+function saveCard() {
+  const company = document.getElementById('field-company').value.trim();
+  if (!company) { alert('企業名を入力してください'); return; }
+  const card = {
+    company,
+    position: document.getElementById('field-position').value.trim(),
+    date: document.getElementById('field-date').value,
+    status: document.getElementById('field-status').value,
+    notes: document.getElementById('field-notes').value.trim()
+  };
+  if (editingId) {
+    const idx = applications.findIndex(a => a.id === editingId);
+    applications[idx] = { ...applications[idx], ...card };
+  } else {
+    applications.push({ id: genId(), createdAt: new Date().toISOString(), ...card });
+  }
+  save();
+  closeModal();
+  renderBoard();
+}
+
+function editCard(id) { openModal(id); }
+
+function deleteCard(id) {
+  if (!confirm('この応募先を削除しますか？')) return;
+  applications = applications.filter(a => a.id !== id);
+  save();
+  renderBoard();
+}
+
+function moveCard(id, status) {
+  const c = applications.find(a => a.id === id);
+  if (c) { c.status = status; save(); renderBoard(); }
+}
+
+// Drag and drop
+function dragStart(e, id) {
+  dragCardId = id;
+  e.dataTransfer.effectAllowed = 'move';
+  e.target.classList.add('dragging');
+}
+function dragEnd(e) { e.target.classList.remove('dragging'); }
+function dragOver(e) { e.preventDefault(); e.currentTarget.classList.add('col-drop-target'); }
+function dragLeave(e) { e.currentTarget.classList.remove('col-drop-target'); }
+function drop(e, el) {
+  e.preventDefault();
+  el.classList.remove('col-drop-target');
+  const col = el.getAttribute('data-col');
+  if (dragCardId && col) { moveCard(dragCardId, col); }
+}
+
+// Export
+function exportData() {
+  let text = '=== 求職活動 レポート ===\n';
+  text += `生成日時: ${new Date().toLocaleString('ja-JP')}\n`;
+  text += `総応募数: ${applications.length}\n\n`;
+  COLUMNS.forEach(col => {
+    const cards = applications.filter(a => a.status === col);
+    if (cards.length === 0) return;
+    text += `\n【${COLUMN_ICONS[col]} ${col}】 (${cards.length}件)\n`;
+    text += '─'.repeat(40) + '\n';
+    cards.forEach(c => {
+      text += `▶ ${c.company}`;
+      if (c.position) text += ` ／ ${c.position}`;
+      if (c.date) text += ` ／ 応募日: ${c.date}`;
+      text += '\n';
+      if (c.notes) text += `  メモ: ${c.notes}\n`;
+    });
+  });
+  document.getElementById('export-content').value = text;
+  document.getElementById('export-modal').classList.remove('hidden');
+}
+
+function copyExport() {
+  const el = document.getElementById('export-content');
+  el.select();
+  navigator.clipboard.writeText(el.value).then(() => alert('コピーしました'));
+}
+
+// Close modal on overlay click
+document.getElementById('modal-overlay').addEventListener('click', e => {
+  if (e.target === document.getElementById('modal-overlay')) closeModal();
+});
+
+// Init with sample data
+if (applications.length === 0) {
+  applications = [
+    { id: genId(), company: '株式会社サンプル', position: 'Webエンジニア', date: '2026-07-01', status: '面接中', notes: '一次面接: 7/15 14:00', createdAt: '2026-07-01T00:00:00Z' },
+    { id: genId(), company: 'テック合同会社', position: 'フロントエンドエンジニア', date: '2026-07-05', status: '書類選考中', notes: '', createdAt: '2026-07-05T00:00:00Z' },
+    { id: genId(), company: '大手IT企業', position: 'バックエンドエンジニア', date: '2026-06-28', status: '内定', notes: '年収600万 / リモート可', createdAt: '2026-06-28T00:00:00Z' },
+    { id: genId(), company: 'スタートアップ株式会社', position: 'フルスタックエンジニア', date: '2026-06-20', status: '不採用', notes: '書類選考で落ちた', createdAt: '2026-06-20T00:00:00Z' },
+    { id: genId(), company: 'クラウドシステムズ', position: 'インフラエンジニア', date: '2026-07-10', status: '応募済', notes: 'LinkedIn経由', createdAt: '2026-07-10T00:00:00Z' },
+  ];
+  save();
+}
+
+renderBoard();
+</script>
+</body>
+</html>
